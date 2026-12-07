@@ -1,0 +1,69 @@
+name: Sync LeetCode Solutions
+
+on:
+  schedule:
+    # Runs daily at 18:00 UTC (23:30 IST)
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+    inputs:
+      full_sync:
+        description: "Scan all historical submission pages instead of incremental stop"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: leetcode-sync-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify required LeetCode secrets
+        env:
+          LEETCODE_SESSION: ${{ secrets.LEETCODE_SESSION }}
+        run: |
+          if [ -z "$LEETCODE_SESSION" ]; then
+            echo "::error::Missing LEETCODE_SESSION repository secret. See SETUP.md to add your LeetCode cookies."
+            exit 1
+          fi
+
+      - name: Run LeetCode sync
+        env:
+          LEETCODE_SESSION: ${{ secrets.LEETCODE_SESSION }}
+          LEETCODE_CSRF_TOKEN: ${{ secrets.LEETCODE_CSRF_TOKEN }}
+          LEETCODE_USERNAME: ${{ vars.LEETCODE_USERNAME }}
+          GITHUB_USERNAME: ${{ github.repository_owner }}
+          FULL_SYNC: ${{ inputs.full_sync }}
+        run: |
+          if [ "$FULL_SYNC" = "true" ]; then
+            python sync.py --full
+          else
+            python sync.py
+          fi
+
+      - name: Commit and push synced solutions
+        env:
+          GIT_COMMIT_EMAIL: ${{ vars.GIT_COMMIT_EMAIL }}
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "No new accepted submissions to commit."
+            exit 0
+          fi
+          git config user.name "Gokul V"
+          git config user.email "${GIT_COMMIT_EMAIL:-Gokul-v007@users.noreply.github.com}"
+          git add -A
+          git commit -m "chore(sync): update LeetCode solutions"
+          git push
